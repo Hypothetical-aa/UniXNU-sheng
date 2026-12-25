@@ -37,10 +37,6 @@ workflows:
           LLVM_PREFIX=$(brew --prefix llvm)
           LLD_PREFIX=$(brew --prefix lld)
           BISON_PREFIX=$(brew --prefix bison)
-          {
-            echo "$HOME/.cargo/bin"
-            echo "$BISON_PREFIX/bin"
-          } >> "$CM_ENV"
           export PATH="$HOME/.cargo/bin:$BISON_PREFIX/bin:$PATH"
           TOOLCHAIN_DIR="$ROOT/uefi-toolchain"
           mkdir -p "$TOOLCHAIN_DIR"
@@ -68,7 +64,7 @@ workflows:
           rustup default "$RUST_CHANNEL"
           rustup component add rust-src --toolchain "$RUST_CHANNEL"
           RUST_BIN_DIR="$(dirname "$(rustup which rustc)")"
-          echo "$RUST_BIN_DIR" >> "$CM_ENV"
+          echo "PATH=$RUST_BIN_DIR:$HOME/.cargo/bin:$BISON_PREFIX/bin:$PATH" >> "$CM_ENV"
           export PATH="$RUST_BIN_DIR:$PATH"
           rustc --version
           cargo --version
