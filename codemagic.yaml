@@ -28,7 +28,7 @@ workflows:
           set -euo pipefail
           ROOT="$CM_BUILD_DIR/ci-workspace"
           cd "$ROOT"
-          xcodebuild -version | grep -q 'Xcode 26' || { echo "Xcode 26 is not active" >&2; exit 1; }
+          export DEVELOPER_DIR="/Applications/Xcode-26.6.app/Contents/Developer"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
