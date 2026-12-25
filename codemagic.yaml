@@ -5,6 +5,8 @@ workflows:
     max_build_duration: 120
     environment:
       xcode: 26.6
+      groups:
+        - sheng-macos
       vars:
         UNIXNU_IPSW_JOBS: "16"
         HOMEBREW_NO_AUTO_UPDATE: "1"
