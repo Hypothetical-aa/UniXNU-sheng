@@ -66,6 +66,10 @@ workflows:
           fi
           rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
           rustup default "$RUST_CHANNEL"
+          rustup component add rust-src --toolchain "$RUST_CHANNEL"
+          RUST_BIN_DIR="$(dirname "$(rustup which rustc)")"
+          echo "$RUST_BIN_DIR" >> "$CM_ENV"
+          export PATH="$RUST_BIN_DIR:$PATH"
           rustc --version
           cargo --version
       - name: Prepare official macOS installation
