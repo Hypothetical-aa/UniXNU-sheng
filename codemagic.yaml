@@ -4,8 +4,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      xcode: latest
-      
+      xcode: 26.6
       vars:
         UNIXNU_IPSW_JOBS: "16"
         HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -29,21 +28,7 @@ workflows:
           set -euo pipefail
           ROOT="$CM_BUILD_DIR/ci-workspace"
           cd "$ROOT"
-          XCODE_DEV=""
-          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
-            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
-          else
-            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
-            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
-              XCODE_DEV="$LATEST_26/Contents/Developer"
-            fi
-          fi
-          if [ -z "$XCODE_DEV" ]; then
-            echo "No Xcode 26 installation found under /Applications" >&2
-            exit 1
-          fi
-          export DEVELOPER_DIR="$XCODE_DEV"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$CM_ENV"
+          xcodebuild -version | grep -q 'Xcode 26' || { echo "Xcode 26 is not active" >&2; exit 1; }
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
