@@ -21,9 +21,11 @@ workflows:
           cd "$ROOT"
           git clone --recurse-submodules https://github.com/Hypothetical-aa/UniXNU-sheng.git device
           git clone --recurse-submodules https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout 4a9aab78c1f42c1819ad8e994da7743e4ad1e14a
+          git -C UniXNU submodule update --init --recursive
           git clone https://github.com/UniXNU/NativeMetal.git NativeMetal
           git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
-          git -C uefi-sheng checkout 5ab39e04dc2a06476681588376efde1631f2bb33
+          git -C uefi-sheng checkout e1c225e226b2dc321e8d29b40d3ac75e2ddf863a
           printf 'ROOT=%s\n' "$ROOT" > "$CM_BUILD_DIR/.ci-root"
       - name: Select Xcode 26 and install build tools
         script: |
@@ -91,25 +93,7 @@ workflows:
             --gpu-backend native \
             --unixnu ../UniXNU \
             --uefi ../uefi-sheng
-      - name: Build userdata root image
-        script: |
-          set -euo pipefail
-          ROOT="$CM_BUILD_DIR/ci-workspace"
-          export UNIXNU_ROOT="$ROOT/UniXNU"
-          cd "$ROOT/UniXNU"
-          python3 - <<'PY'
-          import subprocess, sys
-          sys.path.insert(0, 'scripts')
-          from unixnu.cli import parser
-          from unixnu.config import Context
-          ctx = Context(parser().parse_args(['build', 'userdata', '-D', '../device', '--os', 'macos-27']))
-          objects = []
-          for window in ctx.board['userdata']['windows']:
-              name = window['name']
-              objects += ['--object', f'{name}.vroot={ctx.tree}/build/verified-root-{name}/hashes.bin']
-          subprocess.run(['./unixnu', 'build', 'userdata', '--os', 'macos-27', *objects], check=True)
-          PY
-      - name: Stage and compress install artifacts
+      - name: Stage boot fix artifacts
         script: |
           set -euo pipefail
           ROOT="$CM_BUILD_DIR/ci-workspace"
@@ -118,8 +102,6 @@ workflows:
           mkdir -p "$OUT"
           cp "$WORK"/boot/boot*.img "$WORK/payload/payload.img" "$WORK/kernel/kernel.macho" "$WORK/package.manifest.json" "$OUT/"
           [ -f "$WORK/runtime/data.dbr" ] && cp "$WORK/runtime/data.dbr" "$OUT/"
-          cp "$WORK/userdata/userdata-root.json" "$OUT/"
-          zstd -T0 -3 --sparse "$WORK/userdata/userdata-root.img" -o "$OUT/userdata-root.img.zst"
           ls -lh "$OUT"
           shasum -a 256 "$OUT"/* > "$OUT/SHA256SUMS.txt"
     artifacts:
