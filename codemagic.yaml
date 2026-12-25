@@ -1,0 +1,138 @@
+workflows:
+  sheng-macos-27-12gb:
+    name: UniXNU sheng macOS 27.3 12GB
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      python: 3.13.0
+      vars:
+        UNIXNU_IPSW_JOBS: "16"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        PAGE_SIZE: "16k"
+        RAM_TARGET: "12gb"
+    scripts:
+      - name: Prepare official UniXNU sources
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          mkdir -p "$ROOT"
+          cd "$ROOT"
+          git clone --recurse-submodules https://github.com/Hypothetical-aa/UniXNU-sheng.git device
+          git clone --recurse-submodules https://github.com/UniXNU/UniXNU.git UniXNU
+          git clone https://github.com/UniXNU/NativeMetal.git NativeMetal
+          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
+          git -C uefi-sheng checkout 5ab39e04dc2a06476681588376efde1631f2bb33
+          printf 'ROOT=%s\n' "$ROOT" > "$CM_BUILD_DIR/.ci-root"
+      - name: Select Xcode 26 and install build tools
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          cd "$ROOT"
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            fi
+          fi
+          if [ -z "$XCODE_DEV" ]; then
+            echo "No Xcode 26 installation found under /Applications" >&2
+            exit 1
+          fi
+          export DEVELOPER_DIR="$XCODE_DEV"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$CM_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup unifdef openssl@3 zstd blacktop/tap/ipsw glslang
+          LLVM_PREFIX=$(brew --prefix llvm)
+          LLD_PREFIX=$(brew --prefix lld)
+          BISON_PREFIX=$(brew --prefix bison)
+          {
+            echo "$HOME/.cargo/bin"
+            echo "$BISON_PREFIX/bin"
+          } >> "$CM_ENV"
+          export PATH="$HOME/.cargo/bin:$BISON_PREFIX/bin:$PATH"
+          TOOLCHAIN_DIR="$ROOT/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          {
+            echo "CLANG_BIN=$TOOLCHAIN_DIR/"
+            echo "NATIVE_METAL_DIR=$ROOT/NativeMetal"
+            echo "UNIXNU_NATIVEMETAL_DIR=$ROOT/NativeMetal"
+          } >> "$CM_ENV"
+          RUST_CHANNEL="stable"
+          if [ -f "NativeMetal/rust-toolchain.toml" ]; then
+            PARSED=$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          tc = tomllib.loads(Path('NativeMetal/rust-toolchain.toml').read_text()).get('toolchain', {})
+          print(tc.get('channel', 'stable'))
+          PY
+            )
+            [ -n "$PARSED" ] && RUST_CHANNEL="$PARSED"
+          fi
+          rustup toolchain install "$RUST_CHANNEL" --profile minimal --component rust-src
+          rustup default "$RUST_CHANNEL"
+          rustc --version
+          cargo --version
+      - name: Prepare official macOS installation
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          export UNIXNU_ROOT="$ROOT/UniXNU"
+          cd "$ROOT/UniXNU"
+          ./unixnu defconfig sheng_macos_defconfig -D ../device --os macos-27
+          ./unixnu fetch --os macos-27
+          python3 ../device/scripts/prepare-macos-install.py
+      - name: Build official macOS kernel package firmware payload images
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          cd "$ROOT/device"
+          scripts/package.sh \
+            --os macos-27 \
+            --page-size "16k" \
+            --ram "12gb" \
+            --gpu-backend native \
+            --unixnu ../UniXNU \
+            --uefi ../uefi-sheng
+      - name: Build userdata root image
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          export UNIXNU_ROOT="$ROOT/UniXNU"
+          cd "$ROOT/UniXNU"
+          python3 - <<'PY'
+          import subprocess, sys
+          sys.path.insert(0, 'scripts')
+          from unixnu.cli import parser
+          from unixnu.config import Context
+          ctx = Context(parser().parse_args(['build', 'userdata', '-D', '../device', '--os', 'macos-27']))
+          objects = []
+          for window in ctx.board['userdata']['windows']:
+              name = window['name']
+              objects += ['--object', f'{name}.vroot={ctx.tree}/build/verified-root-{name}/hashes.bin']
+          subprocess.run(['./unixnu', 'build', 'userdata', '--os', 'macos-27', *objects], check=True)
+          PY
+      - name: Stage and compress install artifacts
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/ci-workspace"
+          WORK="$ROOT/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          OUT="$CM_BUILD_DIR/artifacts"
+          mkdir -p "$OUT"
+          cp "$WORK"/boot/boot*.img "$WORK/payload/payload.img" "$WORK/kernel/kernel.macho" "$WORK/package.manifest.json" "$OUT/"
+          [ -f "$WORK/runtime/data.dbr" ] && cp "$WORK/runtime/data.dbr" "$OUT/"
+          cp "$WORK/userdata/userdata-root.json" "$OUT/"
+          zstd -T0 -3 --sparse "$WORK/userdata/userdata-root.img" -o "$OUT/userdata-root.img.zst"
+          ls -lh "$OUT"
+          shasum -a 256 "$OUT"/* > "$OUT/SHA256SUMS.txt"
+    artifacts:
+      - artifacts/*
