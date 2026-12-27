@@ -1,6 +1,6 @@
 workflows:
   sheng-macos-27-12gb:
-    name: UniXNU sheng macOS 27.3 12GB
+    name: UniXNU sheng macOS 27.3 12GB 80GiB Dec26
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -8,6 +8,7 @@ workflows:
       groups:
         - sheng-macos
       vars:
+        UNIXNU_DATA_GIB: "80"
         UNIXNU_IPSW_JOBS: "16"
         HOMEBREW_NO_AUTO_UPDATE: "1"
         PAGE_SIZE: "16k"
@@ -20,10 +21,21 @@ workflows:
           mkdir -p "$ROOT"
           cd "$ROOT"
           git clone --recurse-submodules https://github.com/Hypothetical-aa/UniXNU-sheng.git device
+          git -C device checkout aefbdd0264c23cac068cd2481d9413ac8c8f2ea5
+          git -C device submodule update --init --recursive
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('device/board.toml')
+          t=p.read_text()
+          key='"data_gib" = 210'
+          if t.count(key)!=1: raise SystemExit('Unexpected board configuration')
+          p.write_text(t.replace(key,'"data_gib" = 80'))
+          PY
           git clone --recurse-submodules https://github.com/UniXNU/UniXNU.git UniXNU
-          git -C UniXNU checkout 4a9aab78c1f42c1819ad8e994da7743e4ad1e14a
+          git -C UniXNU checkout 988d8affbe863b62a4101cef5164b8acfd1e555e
           git -C UniXNU submodule update --init --recursive
           git clone https://github.com/UniXNU/NativeMetal.git NativeMetal
+          git -C NativeMetal checkout 100be55dc19f8387753a0dee00e3eee9fc9fedf5
           git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
           git -C uefi-sheng checkout e1c225e226b2dc321e8d29b40d3ac75e2ddf863a
           printf 'ROOT=%s\n' "$ROOT" > "$CM_BUILD_DIR/.ci-root"
@@ -81,6 +93,11 @@ workflows:
           ./unixnu defconfig sheng_macos_defconfig -D ../device --os macos-27
           ./unixnu fetch --os macos-27
           python3 ../device/scripts/prepare-macos-install.py
+          python3 - out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr <<'PY'
+          import struct,sys
+          with open(sys.argv[1],'rb') as f: b=f.read(24)
+          if b[:8]!=b'DBRDISK1' or struct.unpack_from('<Q',b,16)[0]!=80*2**30: raise SystemExit('Expected 80 GiB data seed')
+          PY
       - name: Build official macOS kernel package firmware payload images
         script: |
           set -euo pipefail
@@ -101,7 +118,12 @@ workflows:
           OUT="$CM_BUILD_DIR/artifacts"
           mkdir -p "$OUT"
           cp "$WORK"/boot/boot*.img "$WORK/payload/payload.img" "$WORK/kernel/kernel.macho" "$WORK/package.manifest.json" "$OUT/"
-          [ -f "$WORK/runtime/data.dbr" ] && cp "$WORK/runtime/data.dbr" "$OUT/"
+          cp "$WORK/runtime/data.dbr" "$OUT/"
+          python3 - "$OUT/data.dbr" <<'PY'
+          import struct,sys
+          with open(sys.argv[1],'rb') as f: b=f.read(24)
+          if b[:8]!=b'DBRDISK1' or struct.unpack_from('<Q',b,16)[0]!=80*2**30: raise SystemExit('Expected 80 GiB data seed')
+          PY
           ls -lh "$OUT"
           shasum -a 256 "$OUT"/* > "$OUT/SHA256SUMS.txt"
     artifacts:
