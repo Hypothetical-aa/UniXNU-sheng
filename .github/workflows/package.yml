@@ -161,10 +161,16 @@ jobs:
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
 
       - name: tools
+        timeout-minutes: 35
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
-          LLVM_PREFIX=$(brew --prefix llvm)
-          LLD_PREFIX=$(brew --prefix lld)
+          LLVM_PREFIX=$(brew --prefix llvm@20)
+          test -x "$LLVM_PREFIX/bin/clang" || { echo 'Missing runner LLVM 20'; exit 1; }
+          "$LLVM_PREFIX/bin/clang" --version
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          brew install --force-bottle lld@20
+          LLD_PREFIX=$(brew --prefix lld@20)
+          test -x "$LLD_PREFIX/bin/lld-link"
+          brew install dtc mtools bison blacktop/tap/ipsw unifdef glslang
           BISON_PREFIX=$(brew --prefix bison)
           # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
