@@ -1,6 +1,6 @@
 workflows:
   sheng-macos-27-12gb:
-    name: UniXNU sheng macOS 27.3 12GB 80GiB Dec26
+    name: UniXNU sheng macOS 27.3 12GB 80GiB unixnu-only
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -23,6 +23,16 @@ workflows:
           git clone --recurse-submodules https://github.com/Hypothetical-aa/UniXNU-sheng.git device
           git -C device checkout aefbdd0264c23cac068cd2481d9413ac8c8f2ea5
           git -C device submodule update --init --recursive
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('device/drivers/ShengUfs/RootLayout.h')
+          src=p.read_bytes()
+          if hashlib.sha256(src).hexdigest()!='a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9': raise SystemExit('Unexpected UFS source')
+          dst=src.replace(b'"userdata"',b'"unixnu"').replace(b'duplicate userdata partition',b'duplicate unixnu partition').replace(b'no userdata partition',b'no unixnu partition')
+          if hashlib.sha256(dst).hexdigest()!='2fea2d76d4bae872a74531e792cedd6490d06845ce1879385988d1721bfb79b3': raise SystemExit('Unexpected dual layout')
+          p.write_bytes(dst)
+          PY
           python3 - <<'PY'
           from pathlib import Path
           p=Path('device/board.toml')
@@ -123,6 +133,13 @@ workflows:
           import struct,sys
           with open(sys.argv[1],'rb') as f: b=f.read(24)
           if b[:8]!=b'DBRDISK1' or struct.unpack_from('<Q',b,16)[0]!=80*2**30: raise SystemExit('Expected 80 GiB data seed')
+          PY
+          python3 - "$OUT/kernel.macho" "$ROOT/device/drivers/ShengUfs/RootLayout.h" <<'PY'
+          from pathlib import Path
+          import hashlib,sys
+          image=Path(sys.argv[1]).read_bytes()
+          if hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()!='2fea2d76d4bae872a74531e792cedd6490d06845ce1879385988d1721bfb79b3': raise SystemExit('UFS source changed')
+          if b'no unixnu partition' not in image or b'no userdata partition' in image: raise SystemExit('Verify UFS in kernel before publishing')
           PY
           ls -lh "$OUT"
           shasum -a 256 "$OUT"/* > "$OUT/SHA256SUMS.txt"
