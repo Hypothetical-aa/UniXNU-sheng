@@ -57,7 +57,11 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.host }}
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -161,16 +165,28 @@ jobs:
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
 
       - name: tools
-        timeout-minutes: 35
+        timeout-minutes: 120
         run: |
-          LLVM_PREFIX=$(brew --prefix llvm@20)
-          test -x "$LLVM_PREFIX/bin/clang" || { echo 'Missing runner LLVM 20'; exit 1; }
-          "$LLVM_PREFIX/bin/clang" --version
           export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-          brew install --force-bottle lld@20
-          LLD_PREFIX=$(brew --prefix lld@20)
+          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          if [[ $(uname -m) == x86_64 ]]; then
+            LLVM_PREFIX=$(brew --prefix llvm@20)
+            test -x "$LLVM_PREFIX/bin/clang"
+            if ! brew install --force-bottle --ignore-dependencies lld@20 || ! "$(brew --prefix lld@20)/bin/lld-link" '/?' >/dev/null; then
+              brew install --force-bottle lld@20
+            fi
+            LLD_PREFIX=$(brew --prefix lld@20)
+          else
+            brew install llvm lld
+            LLVM_PREFIX=$(brew --prefix llvm)
+            LLD_PREFIX=$(brew --prefix lld)
+          fi
+          "$LLVM_PREFIX/bin/clang" --version
           test -x "$LLD_PREFIX/bin/lld-link"
-          brew install dtc mtools bison blacktop/tap/ipsw unifdef glslang
+          for formula in dtc mtools bison blacktop/tap/ipsw unifdef glslang; do
+            echo "Installing $formula"
+            brew install "$formula"
+          done
           BISON_PREFIX=$(brew --prefix bison)
           # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
@@ -252,7 +268,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ matrix.host }}
 
       - name: prepare preserved Data seed
         if: steps.refs.outputs.uses_seed == 'true'
@@ -318,13 +334,13 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ matrix.host }}
 
       - name: installation seed backup
         if: always() && steps.refs.outputs.uses_seed == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
         uses: actions/upload-artifact@v4
         with:
-          name: installation-seed-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          name: installation-seed-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ matrix.host }}
           retention-days: 1
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
@@ -333,7 +349,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          name: images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}-${{ matrix.host }}
           retention-days: 1
           if-no-files-found: error
           path: |
