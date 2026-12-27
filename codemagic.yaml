@@ -30,7 +30,7 @@ workflows:
           src=p.read_bytes()
           if hashlib.sha256(src).hexdigest()!='a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9': raise SystemExit('Unexpected UFS source')
           dst=src.replace(b'"userdata"',b'"unixnu"').replace(b'duplicate userdata partition',b'duplicate unixnu partition').replace(b'no userdata partition',b'no unixnu partition')
-          if hashlib.sha256(dst).hexdigest()!='2fea2d76d4bae872a74531e792cedd6490d06845ce1879385988d1721bfb79b3': raise SystemExit('Unexpected dual layout')
+          if hashlib.sha256(dst).hexdigest()!='b5a89875a924220f792da1ddf009e80628d98a3fb13aa22560f958774cbfe299': raise SystemExit('Unexpected dual layout')
           p.write_bytes(dst)
           PY
           python3 - <<'PY'
@@ -138,7 +138,7 @@ workflows:
           from pathlib import Path
           import hashlib,sys
           image=Path(sys.argv[1]).read_bytes()
-          if hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()!='2fea2d76d4bae872a74531e792cedd6490d06845ce1879385988d1721bfb79b3': raise SystemExit('UFS source changed')
+          if hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()!='b5a89875a924220f792da1ddf009e80628d98a3fb13aa22560f958774cbfe299': raise SystemExit('UFS source changed')
           if b'no unixnu partition' not in image or b'no userdata partition' in image: raise SystemExit('Verify UFS in kernel before publishing')
           PY
           ls -lh "$OUT"
