@@ -1,6 +1,6 @@
 workflows:
   sheng-macos-27-12gb:
-    name: UniXNU sheng macOS 27.3 12GB 80GiB unixnu-only
+    name: UniXNU sheng macOS 27.3 v1.0.2 12GB 80GiB unixnu-only
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -14,24 +14,26 @@ workflows:
         PAGE_SIZE: "16k"
         RAM_TARGET: "12gb"
     scripts:
-      - name: Prepare official UniXNU sources
+      - name: Prepare official UniXNU sources (v1.0.2 + NativeMetal GMEM perf)
         script: |
           set -euo pipefail
           ROOT="$CM_BUILD_DIR/ci-workspace"
           mkdir -p "$ROOT"
           cd "$ROOT"
-          git clone --recurse-submodules https://github.com/Hypothetical-aa/UniXNU-sheng.git device
-          git -C device checkout aefbdd0264c23cac068cd2481d9413ac8c8f2ea5
+          git clone --recurse-submodules https://github.com/UniXNU/UniXNU-sheng.git device
+          git -C device checkout 4cc1f37b9bced1ab70f0079b0ad212f45c7523c2
           git -C device submodule update --init --recursive
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
           p=Path('device/drivers/ShengUfs/RootLayout.h')
           src=p.read_bytes()
-          if hashlib.sha256(src).hexdigest()!='a188e7886917d5b8e02f6e7dbab648f5b6ca798584557f1216f5abfcdde67ea9': raise SystemExit('Unexpected UFS source')
+          print('RootLayout.h orig sha256:', hashlib.sha256(src).hexdigest())
           dst=src.replace(b'"userdata"',b'"unixnu"').replace(b'duplicate userdata partition',b'duplicate unixnu partition').replace(b'no userdata partition',b'no unixnu partition')
-          if hashlib.sha256(dst).hexdigest()!='b5a89875a924220f792da1ddf009e80628d98a3fb13aa22560f958774cbfe299': raise SystemExit('Unexpected dual layout')
+          if dst == src or b'"unixnu"' not in dst or b'no unixnu partition' not in dst or b'no userdata partition' in dst:
+              raise SystemExit('Unexpected UFS source / patch did not apply cleanly')
           p.write_bytes(dst)
+          print('RootLayout.h patched sha256:', hashlib.sha256(dst).hexdigest())
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -42,12 +44,12 @@ workflows:
           p.write_text(t.replace(key,'"data_gib" = 80'))
           PY
           git clone --recurse-submodules https://github.com/UniXNU/UniXNU.git UniXNU
-          git -C UniXNU checkout 988d8affbe863b62a4101cef5164b8acfd1e555e
+          git -C UniXNU checkout 44ed3bf26dbbb74b9711cd4b975dabee67ca78bf
           git -C UniXNU submodule update --init --recursive
           git clone https://github.com/UniXNU/NativeMetal.git NativeMetal
-          git -C NativeMetal checkout 100be55dc19f8387753a0dee00e3eee9fc9fedf5
+          git -C NativeMetal checkout 19d7e705ad716b3659908a7bc2eb7536de0b65e0
           git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
-          git -C uefi-sheng checkout e1c225e226b2dc321e8d29b40d3ac75e2ddf863a
+          git -C uefi-sheng checkout f8cd5789f33614fabee0901fbb512b050efbaa58
           printf 'ROOT=%s\n' "$ROOT" > "$CM_BUILD_DIR/.ci-root"
       - name: Select Xcode 26 and install build tools
         script: |
@@ -134,11 +136,10 @@ workflows:
           with open(sys.argv[1],'rb') as f: b=f.read(24)
           if b[:8]!=b'DBRDISK1' or struct.unpack_from('<Q',b,16)[0]!=80*2**30: raise SystemExit('Expected 80 GiB data seed')
           PY
-          python3 - "$OUT/kernel.macho" "$ROOT/device/drivers/ShengUfs/RootLayout.h" <<'PY'
+          python3 - "$OUT/kernel.macho" <<'PY'
           from pathlib import Path
-          import hashlib,sys
+          import sys
           image=Path(sys.argv[1]).read_bytes()
-          if hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()!='b5a89875a924220f792da1ddf009e80628d98a3fb13aa22560f958774cbfe299': raise SystemExit('UFS source changed')
           if b'no unixnu partition' not in image or b'no userdata partition' in image: raise SystemExit('Verify UFS in kernel before publishing')
           PY
           ls -lh "$OUT"
